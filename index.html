@@ -87,7 +87,9 @@ transform:rotate(-6deg);background:#fff;opacity:0}
 const $=id=>document.getElementById(id),stage=$('stage'),play=$('play'),hud=$('hud'),end=$('end'),fx=$('fx'),ctx=fx.getContext('2d'),stick=$('stick'),ball=$('orb'),badge=$('badge');
 const clamp=(a,b,x)=>Math.min(b,Math.max(a,x)),tau=2*Math.PI,low=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const bars=[...$('bars').children], PX=210,PY=611;
-let tree=true,MAX=8;
+let tree=true;
+let MAX=8;
+const goalScale=.70;
 const toys=$('toys'),pine=$('pine');
 let phase='idle',score=0,miss=0,clock=0,prev=0,hold=null,aim=null,flight=null,elapsed=0,shake=0,particles=[],targets=[],sound=true,ac;
 const dust=Array.from({length:64},()=>({x:Math.random()*420,y:Math.random()*580,v:7+12*Math.random(),r:Math.random()+.2}));
@@ -333,12 +335,19 @@ function motion(){
   y=headY+.795*h;
   return {x,y,h,flying:true,close:q}
  }
- return {x,y,h,flying:f<.965,close:0}
+ return {x,y,h,flying:!!delivery||f<.965,close:0}
 }
 function drawBird(){
  air.clearRect(0,0,420,800);
  if(!mascot.naturalWidth||phase==='done')return;
- const {x,y,h,flying,close}=motion();
+ const {x,y,h,flying,close}=delivery&&low?{x:bird.from[0],y:bird.from[1],h:65,flying:false,close:0}:motion();
+ if(delivery&&!low){
+  const dest=deliveryPoint(),f=Math.min(1,bird.t/bird.d);
+  const scale=.44+(dest.scale-.44)*f;
+  air.save();air.translate(x,y+35*scale);
+  air.rotate(.22*Math.sin(7*bird.t)*(1-f)+dest.tilt*f);
+  air.scale(scale,scale);paintToy(air,delivery.kind);air.restore()
+ }
  air.save();
  air.translate(x,y);
  if(!flying){
@@ -359,6 +368,100 @@ function drawBird(){
  air.restore();
 }
 air.setTransform(2,0,0,2,0,0);
+const rand=(a,b)=>a+Math.random()*(b-a);
+function shuffle(items){
+ for(let i=items.length-1;i>0;i--){
+  const j=Math.floor(Math.random()*(i+1));[items[i],items[j]]=[items[j],items[i]]
+ }
+ return items
+}
+function goalLayout(){
+ const p=rand(0,tau),speed=rand(1.62,2.1),dir=Math.random()<.5?1:-1;
+ for(let attempt=0;attempt<12;attempt++){
+  const out=Array.from({length:8},()=>({x:rand(85,335),y:rand(341,458),a:rand(8,11),v:speed}));
+  for(let n=0;n<65;n++){
+   for(let i=1;i<8;i++)for(let j=0;j<i;j++){
+    const u=out[i],v=out[j],dx=u.x-v.x,dy=u.y-v.y,d=Math.hypot(dx,dy)||.01;
+    if(d<77){
+     const f=(77-d)*.53/d;
+     u.x+=dx*f;v.x-=dx*f;u.y+=dy*f;v.y-=dy*f
+    }
+    if(Math.abs(dx)<9){const f=(Math.sign(dx)||1)*(9-Math.abs(dx))*.51;u.x+=f;v.x-=f}
+   }
+   for(const t of out){t.x=clamp(85,335,t.x);t.y=clamp(341,458,t.y)}
+   if(n%4!==3)continue;
+   if(out.filter(t=>t.y>372&&t.y<426).length<2)continue;
+   for(const t of out)t.p=p+dir*(t.x*.012+t.y*.004);
+   if(out.every((u,i)=>out.slice(0,i).every(v=>{
+    const swing=Math.hypot(u.a*Math.cos(u.p)-v.a*Math.cos(v.p),u.a*Math.sin(u.p)-v.a*Math.sin(v.p));
+    const dx=Math.abs(u.x-v.x),dy=Math.abs(u.y-v.y);
+    return dx>6&&Math.hypot(Math.max(0,dx-swing),Math.max(0,dy-1.5))>=65
+   })))return out;
+  }
+ }
+ return [[85,449],[126,386],[187,341],[159,458],[236,458],[248,384],[308,341],[316,435]].map(([x,y])=>({x,y,a:8,p,v:speed}))
+}
+function makeRound(){
+ const kinds=shuffle([0,1,2,3,4,...shuffle([0,1,2,3,4]).slice(0,3)]);
+ let slots=[];
+ if(tree){
+  // Separate heights and angular gaps keep the front-facing ornaments distinct.
+  const rings=Math.random()<.5?[2,3,3]:[1,3,4];
+  rings.forEach((n,j)=>{
+   const start=rand(0,tau);
+   for(let i=0;i<n;i++)slots.push({y:[279,373,466][j]+rand(-5,5),a:[40,74,112][j]+rand(-2,2),p:start+tau*i/n+rand(-.08,.08)})
+  })
+ }else slots=goalLayout().sort((a,b)=>a.y-b.y);
+ return slots.map((slot,i)=>({...slot,kind:kinds[i],alive:true}))
+}
+const roundStart=8,extraLimit=4,deliveryInterval=5,carryTime=.85;
+let delivery=null,activeSeconds=0,playing=false,nextDrop=deliveryInterval;
+function setCounter(){
+ $('max').textContent=MAX;
+ const width=Math.floor(((tree?160:220)+4)/MAX)-4;
+ $('bars').innerHTML=('<i style="width:'+width+'px"></i>').repeat(MAX);
+ bars.splice(0,bars.length,...$('bars').children);
+ updateScore()
+}
+function deliveryPoint(){
+ const o=targetAt(delivery.slot,clock);
+ const scale=tree ? .86+.13*o.z:goalScale;
+ return {x:o.x,y:o.y-35*scale,scale,tilt:o.tilt}
+}
+function advanceEagle(dt){
+ if(!playing||document.hidden)return;
+ activeSeconds+=dt;
+ if(score===MAX){
+  playing=false;
+  if(delivery){delivery=null;jump()}
+  return
+ }
+ if(MAX>=roundStart+extraLimit)return;
+ if(!delivery&&activeSeconds>=nextDrop-carryTime){
+  nextDrop+=deliveryInterval;
+  const free=targets.filter(t=>!t.alive&&(!tree||targetAt(t,clock+carryTime).z>.32&&targetAt(t,clock+carryTime+1).z>.12));
+  if(!free.length)return;
+  const slot=free[Math.floor(Math.random()*free.length)],old=motion();
+  const kind=shuffle([0,1,2,3,4]).find(k=>k!==slot.kind&&targets.filter(t=>t.alive&&t.kind===k).length<2);
+  delivery={slot,kind};
+  bird={index:bird.index,t:0,d:carryTime,from:[old.x,old.y],to:[old.x,old.y]};
+ }
+ if(!delivery)return;
+ const at=deliveryPoint();
+ bird.to=[at.x,at.y];
+ if(bird.t<carryTime||phase==='fly')return;
+ const {slot,kind}=delivery;
+ const pos=motion();
+ delivery=null;
+ if(!tree||targetAt(slot,clock).z>.1){
+  const i=targets.indexOf(slot);
+  targets[i]={...slot,kind,alive:true,placed:flyTime};
+  MAX++;setCounter();
+  if(phase==='idle')instruct()
+ }
+ const next=(bird.index+1)%6;
+ bird={index:next,t:low?1:0,d:.62,from:[pos.x,pos.y],to:perch(next)}
+}
 function reset(useTree=true){
  tree=useTree;
  locker.leave();
@@ -366,16 +469,12 @@ function reset(useTree=true){
  arrival();twigs=[];recoil=null;
  for(const layer of branches)for(const b of layer)b.cut=0;
  stage.classList.remove('ended');$('world').style.transform='';play.style.cursor='default';
- MAX=tree?8:5;stage.classList.toggle('tree',tree);
+ stage.classList.toggle('tree',tree);
  $('choice').textContent=tree?'TOR':'BAUM';$('mode').hidden=false;
  $('mode').setAttribute('aria-label',tree?'Zum Tor wechseln':'Zum Weihnachtsbaum wechseln');
- $('max').textContent=MAX;
- $('bars').innerHTML='<i></i>'.repeat(MAX);bars.splice(0,bars.length,...$('bars').children);
  phase='idle';clock=score=miss=elapsed=shake=0;particles=[];hold=aim=flight=null;
- targets=[[103,369,23,.5,1.69],[210,364,24,3.54,1.57],[317,368,23,4.6,1.93],[150,464,31,3.4,1.48],[271,458,31,.1,1.68]].map(([x,y,a,p,v])=>({x,y,a,p,v,alive:true}));
- if(tree){
- targets=[[0,286,36,0],[1,286,36,Math.PI],[2,374,74,-1.05],[3,374,74,1.05],[4,374,74,Math.PI],[1,463,112,0],[0,463,112,2.095],[4,463,112,-2.095]].map(([kind,y,a,p])=>({kind,y,a,p,alive:true}))
- }else targets.forEach((t,i)=>t.kind=[1,0,2,4,3][i]);
+ playing=false;delivery=null;activeSeconds=0;nextDrop=deliveryInterval;MAX=roundStart;
+ targets=makeRound();setCounter();
  end.className='';hud.hidden=play.hidden=false;updateScore();instruct();resetMusic()
 }
 function updateScore(){
@@ -396,7 +495,7 @@ function instruct(){
  $('hint').textContent='';
  }else{
  $('action').innerHTML='Puck zurückziehen <em>›</em> loslassen';
- $('hint').textContent=miss?'Zieh nach rechts für einen Schuss nach links.':score===0?(tree?'Schieß alle acht Ornamente vom Baum!':'Triff alle fünf Ziele!'):score===MAX-1?'Noch ein Ziel!':'Noch '+(MAX-score)+' Ziele.';
+ $('hint').textContent=targets.some(t=>t.alive&&flyTime-t.placed<1.6)?'Der Adler legt nach! +1':miss?'Zieh nach rechts für einen Schuss nach links.':score===0?(tree?'Schieß alle acht Ornamente vom Baum!':'Triff alle acht Ziele!'):score===MAX-1?'Noch ein Ziel!':'Noch '+(MAX-score)+' Ziele.';
  }
 }
 function targetAt(t,time){
@@ -404,8 +503,8 @@ function targetAt(t,time){
  const r=angle(time)+t.p, z=Math.cos(r);
  return {x:210+t.a*Math.sin(r),y:t.y+z*t.a*.085,tilt:.07*Math.sin(time*2.7+t.p),z}
  }
- let k=low ? .2 : 1,phi=t.p+time*t.v;
- return {x:t.x+t.a*Math.sin(phi)*k,y:t.y+Math.cos(phi*2)*4*k,tilt:-Math.asin((t.a*Math.sin(phi)*k)/(t.y-296))}
+ const dx=t.a*Math.sin(t.p+time*t.v)*(low ? .2 : 1),length=t.y-296;
+ return {x:t.x+dx,y:296+Math.sqrt(length*length-dx*dx),tilt:-Math.asin(dx/length)}
 }
 function angle(t){return t*tau/(low?17:12)+.32}
 function orbAt(t){
@@ -418,16 +517,21 @@ function orbAt(t){
  glow(0,0,43,'#ffb35a9c')
  }
  let len=tree?42:Math.hypot(y-296,x-t.x);
- ctx.beginPath();ctx.moveTo(0,-29);ctx.lineTo(tree?(210-x)*.19:0,-len);
+ ctx.beginPath();ctx.moveTo(0,tree?-29:-29*goalScale);ctx.lineTo(tree?(210-x)*.19:0,-len);
  ctx.strokeStyle='#271806';ctx.lineWidth=2.6;ctx.stroke();ctx.strokeStyle='#edc688';ctx.lineWidth=1;ctx.stroke();
  if(!tree){ctx.fillStyle='#484a49';ctx.fillRect(-3,-len-5,6,9);ctx.fillStyle='#f8c098';ctx.fillRect(-2,-len-4,1.5,8)}
  
- if(t.kind===0){if(ball.naturalWidth)ctx.drawImage(ball,-34,-39,68,68)}
- else if(toys.naturalWidth){
- const k=t.kind-1;
- ctx.drawImage(toys,(k%2)*330,k>1?324:0,330,k>1?336:324,-38,-39,76,76)
- }
+ if(t.placed!=null&&flyTime-t.placed<.65&&!low)glow(0,0,49*(1-(flyTime-t.placed)*.6),'#ffd68cb0');
+ if(!tree)ctx.scale(goalScale,goalScale);
+ paintToy(ctx,t.kind);
  ctx.restore()
+}
+function paintToy(c,kind){
+ if(kind===0){if(ball.naturalWidth)c.drawImage(ball,-34,-39,68,68)}
+ else if(toys.naturalWidth){
+ const k=kind-1;
+ c.drawImage(toys,(k%2)*330,k>1?324:0,330,k>1?336:324,-38,-39,76,76)
+ }
 }
 const branches=Array.from({length:14},(_,j)=>{
  const n=8+(j%4),rad=21+j*9.9;
@@ -618,7 +722,7 @@ function debris(dt){
 function impact(){
  phase='rest';elapsed=0;
  const {x,y}=flight;
- let victim=null,dmin=tree?32:37+Math.min(7,miss*2);
+ let victim=null,dmin=tree?32:37*goalScale+Math.min(3,miss*1.5);
  for(const t of targets.filter(t=>t.alive)){
  const o=targetAt(t,clock),d=Math.hypot(o.x-x,o.y-y);
  if((!tree||o.z>0)&&d<dmin){dmin=d;victim=t}
@@ -675,12 +779,14 @@ function tick(now){
  elapsed+=dt;flyTime+=dt;bird.t+=dt;
  clock+=dt*(tree?1:(phase==='aim'||phase==='fly' ? .44 : 1));
  if(phase==='fly'&&elapsed>=flight.time)impact();
+ advanceEagle(dt);
  if(tree&&phase==='idle'){
  const waiting=!targets.some(t=>t.alive&&targetAt(t,clock).z>0);
  const hint=$('hint');
  if(waiting&&hint.textContent!=='Das nächste Ziel dreht sich gleich nach vorn.')hint.textContent='Das nächste Ziel dreht sich gleich nach vorn.';
  if(!waiting&&hint.textContent==='Das nächste Ziel dreht sich gleich nach vorn.')instruct()
  }
+ if(phase==='idle'&&$('hint').textContent==='Der Adler legt nach! +1'&&!targets.some(t=>t.alive&&flyTime-t.placed<1.6))instruct();
  if(phase==='rest'&&elapsed>(score===MAX ? 1.70 : .53)){
  if(score===MAX)finish();else{phase='idle';aim=null;instruct()}
  }
@@ -713,7 +819,7 @@ function cancel(){
 }
 function shoot(){
  if(!aim||!aim.valid){cancel();return}
- unlock();jump();phase='fly';elapsed=0;flight={...aim,time:.205+(aim.y-324)*.0004};hold=aim=null;play.classList.remove('drag');
+ unlock();playing=true;if(!delivery)jump();phase='fly';elapsed=0;flight={...aim,time:.205+(aim.y-324)*.0004};hold=aim=null;play.classList.remove('drag');
  $('action').textContent='';$('hint').textContent='';
  noise(.15,.55,5200);note(225,.105,.25,0,52,'triangle');noise(.26,.13,2500,.044)
 }
