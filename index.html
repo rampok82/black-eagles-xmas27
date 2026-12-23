@@ -911,26 +911,12 @@ function paintSuit(g,model){
  g.drawImage(s,-model.pivot,0);g.restore()
 }
 
-// Lay out the sponsor in the jersey's source coordinates, before the cloth turns.
+// Carry the black fabric through the back yoke of the senior jersey.
 function seniorSheet(img){
  const tex=sheet(1456,1080),c=tex.getContext('2d');c.drawImage(img,0,0);
- c.save();c.beginPath();c.rect(271,289,247,50);c.clip();
- c.drawImage(img,271,339,247,20,271,289,247,50);
- // Use the original embroidered 'bo' and 'ek' with a gap for the crossbar.
- function letters(x0,x1,tx,ratio){
-  c.save();
-  c.translate(tx,0);c.scale(ratio,1);c.translate(-x0,0);
-  c.beginPath();c.moveTo(x0+8,289);c.lineTo(x1+8,289);c.lineTo(x1-7.5,339);c.lineTo(x0-7.5,339);c.closePath();c.clip();
-  c.drawImage(img,265,289,260,50,265,289,260,50);c.restore();
- }
- letters(275,385,275,.934);
- letters(404,520,411,.939);
- c.transform(1,0,-.31,1,390.5,292);
- c.beginPath();c.moveTo(0,0);c.lineTo(15,0);c.lineTo(15,10.5);c.lineTo(24,10.5);
- c.lineTo(24,19);c.lineTo(15,19);c.lineTo(15,31);c.quadraticCurveTo(15,34.4,19,34.4);
- c.lineTo(24,34.4);c.lineTo(24,43);c.lineTo(12,43);c.quadraticCurveTo(0,43,0,33);
- c.lineTo(0,19);c.lineTo(-7.3,19);c.lineTo(-7.3,10.5);c.lineTo(0,10.5);c.closePath();
- c.clip();c.drawImage(img,397,294,7,5,-10,-1,36,45);
+ c.save();c.translate(0,628);c.scale(1,-1);
+ c.drawImage(img,268,340,254,23,268,314,254,27);
+ c.drawImage(img,268,273,254,15,268,289,254,25);
  c.restore();return tex
 }
 function awaySheet(back){
@@ -1041,6 +1027,92 @@ function rest(){
  return {from:0,to:0,u:0,velocity:0,lightAt:-Infinity,lighting:false,inside:false,openAt:Infinity,backAt:Infinity,
   previewFace:1,preview:false,resetting:false,dirty:false};
 }
+// The shelf eagle. Joint positions refer to the 198 x 215 patch of the original locker.
+let perchTimer=0,perchAt=null,perchAction=false,puppet=null;
+function perchRig(){
+ const parts={
+  head:'M272 273 Q260 271 266 251L268 219 Q252 184 273 150L273 126 Q286 84 346 66Q391 45 457 102 L460 119 Q506 137 491 186 Q483 197 474 181 L453 188 Q469 232 450 284 L441 269 Q426 304 399 317 Q371 306 339 285 Q310 261 272 286Z',
+  tail:'M239 603L420 640L419 728 Q367 768 229 751 Q184 750 181 722Z',
+  left:'M260 296 Q228 287 220 317 L202 329L206 342 Q176 359 182 385Q151 409 164 431 Q142 465 154 482 Q145 500 157 530 Q151 570 172 603L168 617 Q183 661 211 667 L230 656 Q280 573 257 449 L241 397 Q254 355 277 341Z',
+  right:'M464 279Q495 282 505 312L526 326L521 341 Q556 358 555 388Q577 408 569 441Q585 470 569 497L562 543Q556 593 531 623L496 668L482 659 Q534 498 504 375L456 300Z',
+  body:'M229 391 L251 302 L292 266 L429 268 Q492 300 516 376 Q537 473 491 580 L486 683 L409 707 L374 672 L351 698 L280 708 L232 647 Q275 558 241 472 Q245 419 229 391Z',
+  toeL:'M277 707 Q288 679 343 686L345 723 Q373 741 383 771L362 764L345 774L329 769L309 779L288 764L263 769L237 762L211 763 Q215 737 277 723Z',
+  toeR:'M412 698L478 676L478 713Q555 727 561 760L533 759L519 773L478 762L441 768L402 751Z'
+ };
+ for(const k of Object.keys(parts))parts[k]=new Path2D(parts[k]);
+ parts.erase=new Path2D('M257 280L251 158Q255 80 350 49Q407 34 473 99L519 147L478 259L465 271Q599 333 590 494L574 638L515 699L569 749L569 781L203 781L175 748L161 707L184 674Q100 542 164 369Q183 312 257 280Z');
+ return parts
+}
+function schedulePerch(ms){
+ clearTimeout(perchTimer);
+ if(!active||dim)return;
+ perchTimer=setTimeout(()=>{
+  if(!active)return;
+  if(document.hidden){schedulePerch(8000);return}
+  signalPerch(false)
+ },ms)
+}
+function signalPerch(clicked){
+ if(!active||dim)return;
+ const stamp=performance.now();
+ if(perchAt!==null&&stamp-perchAt<940){
+  // Let an idle hop land before acknowledging a click.
+  if(clicked&&!perchAction)perchAction='again';
+  return
+ }
+ perchAction=clicked;perchAt=stamp;schedulePerch(8000);wake()
+}
+function clearPerch(){clearTimeout(perchTimer);perchAt=null;perchAction=false}
+function drawPerch(now){
+ if(perchAt===null)return false;
+ const t=Math.max(0,now-perchAt);
+ // Refresh only the top-right corner, including the live greeting if both overlap.
+ g.save();g.beginPath();g.rect(703,205,238,230);g.clip();
+ g.drawImage(wood,703,205,238,230,703,205,238,230);
+ greeting(g,now-epoch);
+ if(t>=940){
+  g.restore();
+  if(perchAction==='again'){perchAt=now;perchAction=true;schedulePerch(8000);return true}
+  perchAt=null;perchAction=false;return false
+ }
+ if(!puppet)puppet=perchRig();
+ const ease=(a,b)=>{const u=limit((t-a)/(b-a));return u*u*(3-2*u)};
+ const pulse=(a,b,c)=>ease(a,b)-ease(b,c);
+ const flight=limit((t-150)/405),rise=4*flight*(1-flight);
+ const wind=pulse(0,113,179),land=pulse(531,626,822);
+ const lift=rise*44,compress=wind*18+land*20;
+ const sway=rise*15-9*land+3*pulse(650,768,930);
+ const open=pulse(62,280,539)*.72+pulse(444,542,789)*.24;
+ const nod=.083*wind-.086*rise+.115*land-.023*pulse(660,772,910);
+ g.scale(W/909,435/420);g.translate(695,220);g.scale(.25,.25);
+ // Fill behind the articulated mascot using the adjacent planks of the same shelf.
+ g.save();g.clip(puppet.erase);
+ g.drawImage(back,844,227,44,192,109,28,509,768);
+ g.drawImage(back,694,406,41,12,150,744,445,48);
+ g.restore();
+ g.save();g.translate(368+sway,763);g.scale(1,.105);
+ const shade=g.createRadialGradient(0,0,1,0,0,225);
+ shade.addColorStop(0,'rgba(15,5,0,'+(.87-.36*rise)+')');shade.addColorStop(1,'#13070000');
+ g.fillStyle=shade;g.fillRect(-225,-225,450,450);g.restore();
+ function piece(id,x,y,angle=0,dy=0){
+  g.save();g.translate(x,y+dy);g.rotate(angle);g.translate(-x,-y);
+  g.clip(puppet[id]);g.drawImage(back,695,220,198,215,0,0,792,860);g.restore()
+ }
+ g.save();g.translate(sway,compress-lift);
+ g.translate(372,615);g.rotate(-.021*rise+.015*land);g.translate(-372,-615);
+ piece('tail',320,633,.095*rise);
+ piece('right',481,331,-open*.93);
+ piece('body',370,460);
+ piece('left',243,336,open);
+ piece('head',362,270,nod,4*land);
+ g.restore();
+ g.save();g.translate(sway,-lift);
+ piece('toeL',310,719,-.12*rise,7*rise);
+ piece('toeR',462,716,.12*rise,3*rise);
+ g.restore();g.restore();
+ return true
+}
+
 function wake(){if(active&&!frame)frame=requestAnimationFrame(update)}
 function moving(d){return d.from!==d.to}
 function base(now){
@@ -1081,6 +1153,7 @@ function update(now){
   g.drawImage(wood,0,183,W,114,0,183,W,114);
   greeting(g,age)
  }
+ if(drawPerch(now))pending=true;
  if(age>=titleEnd)titleDone=true;
  if(pending||(!dim&&!titleDone)||(drag&&!drag.slide&&drag.holdAt<Infinity))wake()
 }
@@ -1146,6 +1219,7 @@ function releasePointers(){
 function all(){
  if(!active)return;
  stopHint();releasePointers();
+ signalPerch(true);
  const now=performance.now();
  let changed=false;
  for(const d of models){
@@ -1238,7 +1312,7 @@ function arrive(){
  if(frame)cancelAnimationFrame(frame);frame=0;
  active=true;
  models.forEach((d,i)=>{Object.assign(d,rest());buttons[i].setAttribute('aria-pressed','false')});
- epoch=performance.now();titleDone=false;base(epoch);wake();
+ clearPerch();epoch=performance.now();titleDone=false;base(epoch);wake();schedulePerch(5000);
  if(!dim&&!manual){
   hintTimer=setTimeout(()=>{
    if(!end.classList.contains('visible'))return;
@@ -1251,7 +1325,7 @@ function arrive(){
 }
 
 function leave(){
- active=false;stopHint();releasePointers();
+ active=false;clearPerch();stopHint();releasePointers();
  if(frame)cancelAnimationFrame(frame);frame=0
 }
 window.addEventListener('blur',releasePointers);
