@@ -865,10 +865,10 @@ addEventListener('pageshow',e=>{if(e.persisted)startGame()});
 const locker=(()=>{/* Each path follows the hanger, sleeves, waist and hem of one actual jersey.
    The two photographs have different sensor resolutions. Coordinates stay in their own source pixels. */
 const team=[
-  ['Marketa','Boston Bruins',37,'bruins','#ffc135',[32,513,292,461],[29,496,285,433],
+  ['Marketa','ESG Esslingen',null,'esg','#ff6252',[32,513,292,461],[29,496,285,433],
   'M183 514 Q198 514 206 531L224 548L231 549L279 578Q297 588 312 759L322 891L286 899L278 873L281 953Q270 974 188 973Q103 973 84 953L87 872L74 899L34 890L48 755Q68 598 87 578L134 551L145 548L161 529Q171 514 183 514Z',
   'M178 497Q194 497 201 514L216 531L231 537L263 554Q282 567 296 710L312 852L273 863L262 821L272 906Q175 945 75 905L83 822L70 863L30 855L46 718Q63 573 88 557L127 535L140 530L156 511Q166 497 178 497Z'],
-  ['Martin','Boston Bruins',46,'bruins','#ffc135',[342,513,289,462],[335,496,276,433],
+  ['Martin','ESG Esslingen',null,'esg','#498bff',[342,513,289,462],[335,496,276,433],
   'M487 514Q504 514 513 535L528 548L537 550L582 576Q603 589 618 742L629 891L594 899L584 870L592 950Q588 972 490 974Q399 974 383 950L390 872L378 899L343 890L355 739Q370 590 390 576L438 550L445 548L465 526Q475 514 487 514Z',
   'M470 497Q484 496 495 514L510 530L524 537L559 556Q576 564 589 702L609 852L571 864L559 820L570 909Q476 943 374 906L381 826L370 863L336 855L350 683Q362 570 381 556L415 537L429 530L451 508Q462 496 470 497Z'],
   ['Max','ESG Esslingen U17',88,'esg','#498bff',[654,518,271,455],[630,500,270,418],
@@ -909,13 +909,53 @@ function material(img,box,path,w,h,dx=0){
 // The garment is a stack of adjustable elliptical sections about its hook.
 // Invert each projected ellipse to sample the visible side, including when edge-on.
 // A delayed torsional wave lets the hem follow the wooden hanger.
-function makeDress(info,front,back,pro){
+// Adapt the children's ESG fabric panels only for the two adult cuts.
+function parentKit(source){
+ const s=sheet(source.width,source.height),c=s.getContext('2d');
+ c.drawImage(source,0,0);
+ // Mirror the unprinted mesh across the back, with feathered joins at the folds.
+ function fabric(x,y,w,h,top,span,bottom,period){
+  const panel=sheet(w,h),p=panel.getContext('2d');
+  for(let j=0;j<h;j++){
+   const k=j%(2*period),r=k<period?k:2*period-1-k;
+   const lower=j/h;
+   p.drawImage(source,x,top+span-1-r,w,1,0,j,w,1);
+   p.globalAlpha=lower*lower*(3-2*lower);
+   p.drawImage(source,x,bottom+period-1-r,w,1,0,j,w,1);
+   p.globalAlpha=1
+  }
+  p.globalCompositeOperation='destination-in';
+  for(const [a,b] of [[w,0],[0,h]]){
+   const fade=p.createLinearGradient(0,0,a,b),f=5/(a+b);
+   fade.addColorStop(0,'transparent');fade.addColorStop(f,'black');fade.addColorStop(1-f,'black');fade.addColorStop(1,'transparent');
+   p.fillStyle=fade;p.fillRect(0,0,w,h)
+  }
+  c.drawImage(panel,x,y)
+ }
+ fabric(125,1111,139,139,1106,11,1242,10);
+ fabric(693,638,138,146,633,10,779,10);
+ // Continue the dark sleeve fabric over the partial sleeve numerals.
+ for(const side of [0,1]){
+  const x=side?859:640;
+  c.save();
+  c.beginPath();c.rect(x,631,26,47);c.clip();
+  c.translate(side?-5:5,0);
+  c.drawImage(source,x-5,678,38,38,x-5,631,38,47);c.restore()
+ }
+ return s
+}
+
+function makeDress(info,front,back,pro,parents){
  const [x,y,w,h]=info[5],i=team.indexOf(info),pivot=anchors[i]-x;
  const faces=[material(front,info[5],info[7],w,h)];
  function fit(img,box,path,pin){
   const shift=pivot-(pin-box[0])*w/box[2];
   const face=material(img,box,path,w,h,shift);
   faces.push(face);
+ }
+ if(i<2){
+  const k=i===0?3:2,cut=team[k];
+  fit(parents,cut[6],cut[8],altPins[k])
  }
  fit(back,info[6],info[8],altPins[i]);
  if(adults[i]){
@@ -1109,8 +1149,8 @@ function emblem(c,img,kind,x,y,r,tint,alpha){
 function badges(c,d,assets,now){
  const [x,y]=corners[d.i],amount=limit((d.u-.35)/.30);
  const lit=limit((now-d.lightAt)/325)*limit((1420-now+d.lightAt)/900);
- const kind=k=>k===0?(d.homeBadge?'seniorlogo':''):k===2&&d.i===2?'seniorlogo':d.info[3];
- const tint=k=>k===0?'#ff9633':k===2?'#3385ff':d.info[4];
+ const kind=k=>k===0?(d.homeBadge?'seniorlogo':''):k===2&&d.i<2?'bruins':k===2&&d.i===2?'seniorlogo':d.info[3];
+ const tint=k=>k===0?'#ff9633':k===2?(d.i<2?'#ffc135':'#3385ff'):d.info[4];
  if(lit>0){
   c.save();c.globalCompositeOperation='screen';c.globalAlpha=lit;
   const beam=c.createRadialGradient(d.x+d.pivot,d.y+28,0,d.x+d.pivot,d.y+28,202);
@@ -1236,13 +1276,72 @@ function base(now){
  for(const d of models)badges(g,d,assets,now);
  greeting(g,dim?titleEnd:now-epoch)
 }
+const DOUBLE=340;
+let tour=null;
+function clearActions(){
+ tour=null;
+ for(const d of models){d.tap=d.queued=null;d.showing=d.yielding=false}
+}
+function interruptTour(now){
+ if(!tour)return;
+ tour=null;
+ for(const d of models){
+  if(!d.showing)continue;
+  d.showing=false;d.yielding=moving(d);
+  if(d.to){d.preview=true;d.backAt=now+RETURN;
+   buttons[d.i].setAttribute('aria-pressed','false')
+  }
+ }
+ wake()
+}
+function selectKit(d,now,source){
+ if(!active||d.resetting)return;
+ interruptTour(now);
+ if(moving(d)&&!d.yielding&&!(d.i<2&&d.preview&&d.to===1))return;
+ if(d.i<2&&source!=='key'){
+  const second=d.tap&&d.tap.source===source&&now<=d.tap.due;
+  if(!second){
+   d.openAt=Infinity;
+   d.tap={source,due:now+DOUBLE};wake();return
+  }
+  d.tap=null;
+  if(moving(d))d.queued={bonus:true};else activate(d,now,true);
+ }else if(moving(d))d.queued={bonus:false};
+ else activate(d,now);
+ wake()
+}
+function runActions(now){
+ for(const d of models){
+  if(d.tap&&now>=d.tap.due){d.tap=null;d.queued={bonus:false}}
+  if(d.queued&&!moving(d)){
+   const bonus=d.queued.bonus;d.queued=null;activate(d,now,bonus)
+  }
+ }
+ if(!tour||models.some(moving))return;
+ if(tour.due===null){
+  if(tour.stage===3){clearActions();return}
+  // A reset during a turn can still have a second, homeward turn pending.
+  if(tour.stage===0&&models.some(d=>d.resetting))return;
+  tour.due=now+(tour.stage===0?5000:1000)
+ }
+ if(now<tour.due)return;
+ const step=++tour.stage;
+ tour.due=null;
+ for(const d of models){
+  if(step===2&&d.i!==2&&d.i!==3)continue;
+  d.showing=true;
+  turn(d,step===3?0:step,now,false,true)
+ }
+ soundFlip()
+}
+
 function update(now){
  frame=0;if(!active)return;
  const age=now-epoch;
  let pending=false,paint=false;
  if(drag&&!drag.slide&&now>=drag.holdAt)startSlide(drag.start,now);
  for(const d of models){
-  if(!moving(d)){
+  if(!moving(d)&&!d.tap&&!d.queued){
    if(now>=d.backAt){
     d.backAt=Infinity;
     if(d.from)turn(d,0,now,false,true)
@@ -1262,6 +1361,7 @@ function update(now){
   d.lighting=lit;d.dirty=false;
   if(moving(d)||lit||d.backAt<Infinity||d.openAt<Infinity)pending=true
  }
+ if(tour||models.some(d=>d.tap||d.queued))runActions(now);
  if(paint)base(now);
  else if(!dim&&age>=titleStart&&!titleDone){
   g.drawImage(wood,0,183,W,114,0,183,W,114);
@@ -1269,7 +1369,7 @@ function update(now){
  }
  if(drawPerch(now))pending=true;
  if(age>=titleEnd)titleDone=true;
- if(pending||(!dim&&!titleDone)||(drag&&!drag.slide&&drag.holdAt<Infinity))wake()
+ if(tour||models.some(d=>d.tap||d.queued)||pending||(!dim&&!titleDone)||(drag&&!drag.slide&&drag.holdAt<Infinity))wake()
 }
 function soundFlip(){if(!dim&&sound&&ac?.state==='running')noise(.16,.023,1750)}
 function turn(d,to,now,preview=false,silent=false){
@@ -1277,21 +1377,23 @@ function turn(d,to,now,preview=false,silent=false){
  // The home crest is revealed on each locker's first normal return.
  if(to===0&&!d.resetting)d.homeBadge=true;
  d.openAt=d.backAt=Infinity;d.preview=preview;d.to=to;d.began=now;d.lightAt=dim?-Infinity:now;
- if(preview&&d.hasThird)d.previewFace=to===1?2:1;
+ if(preview&&d.hasThird&&d.i>=2)d.previewFace=to===1?2:1;
  d.dirty=true;if(!silent)soundFlip();
  if(dim)finishTurn(d,now);
  wake()
 }
 function finishTurn(d,now){
- d.from=d.to;d.u=d.velocity=0;
+ d.from=d.to;d.u=d.velocity=0;d.yielding=false;
  if(d.from===0){
   d.preview=false;d.resetting=false;d.backAt=Infinity;
  }else if(d.resetting){
   d.backAt=now;
+ }else if(d.showing){
+  d.backAt=Infinity;
  }else if(!d.preview&&d.i<2){
-  d.backAt=now+RETURN;
+  d.backAt=now+(d.from===2?2000:RETURN);
  }
- buttons[d.i].setAttribute('aria-pressed',String(!!d.from&&!d.preview&&d.i>=2))
+ buttons[d.i].setAttribute('aria-pressed',String(!!d.from&&!d.preview&&!d.showing&&d.i>=2))
 }
 function visit(d,now,delay=HOVER){
  if(!active||manual||d.resetting||d.inside)return;
@@ -1305,7 +1407,7 @@ function exit(d,now){
  d.inside=false;d.openAt=Infinity;
  if(d.preview&&d.to&& !d.resetting){d.backAt=now+RETURN;wake()}
 }
-function activate(d,now){
+function activate(d,now,bonus=false){
  if(!active||moving(d)||d.resetting)return;
  stopHint();
  if(!manual){
@@ -1316,12 +1418,21 @@ function activate(d,now){
    if(other!==d&&other.preview&&other.to&&other.backAt===Infinity)other.backAt=now+RETURN
   }
  }
+ if(d.i<2&&bonus){
+  d.preview=false;d.backAt=Infinity;
+  if(d.from===2){d.backAt=now+2000;wake()}else turn(d,2,now);
+  return
+ }
  if(d.preview&&d.from){
   // First selection keeps the kit already in view.
   d.preview=false;d.backAt=d.i<2?now+RETURN:Infinity;
   buttons[d.i].setAttribute('aria-pressed',String(d.i>=2));wake();return
  }
- if(d.i<2&&d.from===1){d.backAt=now+RETURN;wake();return}
+ if(d.i<2){
+  if(d.from===0)turn(d,1,now);
+  else if(d.from===1){d.backAt=now+RETURN;wake()}
+  return
+ }
  turn(d,(d.from+1)%(d.hasThird?3:2),now)
 }
 function stopHint(){clearTimeout(hintTimer);hint?.cancel();glow?.cancel()}
@@ -1332,7 +1443,7 @@ function releasePointers(){
 }
 function all(){
  if(!active)return;
- stopHint();releasePointers();
+ clearActions();stopHint();releasePointers();
  signalPerch(true);
  const now=performance.now();
  let changed=false;
@@ -1345,6 +1456,8 @@ function all(){
   buttons[d.i].setAttribute('aria-pressed','false');
   if(!moving(d))turn(d,0,now,false,true)
  }
+ // Start a single new tour, counting only time with all six home jerseys visible.
+ tour={stage:0,due:models.some(d=>d.resetting)?null:now+5000};
  if(changed&&!dim&&sound&&ac?.state==='running')noise(.5,.026,1500);
  wake()
 }
@@ -1370,21 +1483,21 @@ function endTouch(e,cancel){
  const {start,over,blocked,slide}=drag;
  drag=null;lastTouch=now;
  if(over!==null)exit(models[over],now);
- if(!cancel&&!slide&&!blocked)activate(models[start],now)
+ if(!cancel&&!slide&&!blocked)selectKit(models[start],now,'touch')
 }
 function bind(b,d){
  const i=d.i;
  b.onpointerenter=e=>{
   if(e.pointerType!=='mouse'||drag||e.buttons||e.sourceCapabilities?.firesTouchEvents)return;
-  stopHint();visit(d,performance.now())
+  stopHint();interruptTour(performance.now());visit(d,performance.now())
  };
  b.onpointerleave=e=>{
   if(e.pointerType==='mouse')exit(d,performance.now())
  };
  b.onpointerdown=e=>{
   if(!active||!e.isPrimary||e.button!==0)return;
-  stopHint();d.openAt=Infinity;
-  const blocked=moving(d)||d.resetting;
+  stopHint();interruptTour(performance.now());d.openAt=Infinity;
+  const blocked=d.resetting||(moving(d)&&!d.yielding&&!(i<2&&d.preview&&d.to===1));
   if(e.pointerType==='mouse'){mouseDown={i,blocked};return}
   lastTouch=performance.now();e.preventDefault();b.setPointerCapture(e.pointerId);
   drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:i,over:null,slide:false,blocked,holdAt:lastTouch+HOLD};
@@ -1395,20 +1508,20 @@ function bind(b,d){
  b.onpointercancel=b.onlostpointercapture=e=>endTouch(e,true);
  b.oncontextmenu=e=>e.preventDefault();
  b.onclick=e=>{
-  if(e.detail&&((e.pointerType&&e.pointerType!=='mouse')||e.sourceCapabilities?.firesTouchEvents||(!e.pointerType&&performance.now()-lastTouch<650)))return;
+  if(e.pointerType==='touch'||e.pointerType==='pen'||e.sourceCapabilities?.firesTouchEvents||(!e.pointerType&&performance.now()-lastTouch<650))return;
   const blocked=e.detail&&mouseDown&&mouseDown.i===i&&mouseDown.blocked;
-  mouseDown=null;if(!blocked)activate(d,performance.now())
+  mouseDown=null;if(!blocked)selectKit(d,performance.now(),e.detail?'mouse':'key')
  }
 }
 function prepare(){
  g=screen.getContext('2d',{alpha:false});
  wood=interior(front,back);
- const away=awaySheet(back),pro=seniorSheet(senior);
- models=team.map(t=>Object.assign(makeDress(t,front,away,pro),{homeBadge:false}));
+ const away=awaySheet(back),pro=seniorSheet(senior),parents=parentKit(away);
+ models=team.map(t=>Object.assign(makeDress(t,front,away,pro,parents),{homeBadge:false}));
  models.forEach((d,i)=>{
   const [name,club,nr]=d.info,b=document.createElement('button');
   buttons.push(b);
-  b.setAttribute('aria-label',name+' – Trikot wechseln, KOPECKY '+nr+', '+club+(i<2?' Fan':'')+(i===2?', danach Black Eagles Reutlingen Senioren 88':i===3?', danach ESG Esslingen Frauen 18':i===5?', Spielgemeinschaft mit ESG Esslingen':''));
+  b.setAttribute('aria-label',name+' – Trikot wechseln, KOPECKY'+(i<2?'':' '+nr)+', '+club+(i===2?', danach Black Eagles Reutlingen Senioren 88':i===3?', danach ESG Esslingen Frauen 18':i===5?', Spielgemeinschaft mit ESG Esslingen':''));
   b.setAttribute('aria-pressed','false');
   b.style.cssText='left:'+100*d.x/W+'%;top:'+100*d.y/H+'%;width:'+100*d.w/W+'%;height:'+100*d.h/H+'%';
   b.dataset.jersey=i;
@@ -1424,9 +1537,10 @@ function arrive(){
  if(!models.length)return;
  stopHint();releasePointers();
  if(frame)cancelAnimationFrame(frame);frame=0;
- active=true;
+ clearActions();active=true;
  models.forEach((d,i)=>{Object.assign(d,rest());buttons[i].setAttribute('aria-pressed','false')});
- clearPerch();epoch=performance.now();titleDone=false;base(epoch);wake();schedulePerch(5000);
+ clearPerch();epoch=performance.now();titleDone=false;
+ tour={stage:0,due:epoch+5000};base(epoch);wake();schedulePerch(5000);
  if(!dim&&!manual){
   hintTimer=setTimeout(()=>{
    if(!end.classList.contains('visible'))return;
@@ -1439,7 +1553,7 @@ function arrive(){
 }
 
 function leave(){
- active=false;clearPerch();stopHint();releasePointers();
+ active=false;clearActions();clearPerch();stopHint();releasePointers();
  if(frame)cancelAnimationFrame(frame);frame=0
 }
 window.addEventListener('blur',releasePointers);
